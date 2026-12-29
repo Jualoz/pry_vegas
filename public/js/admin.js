@@ -1,4 +1,5 @@
 import { loadContent, saveContent, demoMode, resetDemo, login, logout, onUser, resetPassword } from "./store.js";
+import { esDeHoy } from "./horario.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -53,6 +54,7 @@ const SECTIONS = {
 let saved = null; // última versión guardada
 let state = null; // versión en edición
 let current = "especiales";
+let guardadoEl = null; // fecha del último guardado
 
 // ---------- Utilidades UI ----------
 function toast(msg, error = false) {
@@ -67,8 +69,12 @@ const isDirty = () => JSON.stringify(state) !== JSON.stringify(saved);
 function updateSaveBar() {
   const dirty = isDirty();
   $("#saveBar").classList.toggle("is-dirty", dirty);
-  $("#saveStatus").textContent = dirty ? "Tienes cambios sin guardar" : "Todo guardado";
-  $("#saveBtn").disabled = $("#discardBtn").disabled = !dirty;
+  // La landing solo dice "Menú de hoy" si se guardó hoy: sin cambios, el botón sirve para confirmarlo.
+  const confirmado = esDeHoy(guardadoEl);
+  $("#saveStatus").textContent = dirty ? "Tienes cambios sin guardar" : confirmado ? "Menú de hoy confirmado" : "Falta confirmar el menú de hoy";
+  $("#saveBtn").textContent = dirty || confirmado ? "Guardar cambios" : "Confirmar menú de hoy";
+  $("#saveBtn").disabled = !dirty && confirmado;
+  $("#discardBtn").disabled = !dirty;
 }
 
 // ---------- Render ----------
@@ -168,19 +174,20 @@ function onClick(e) {
 
 async function save() {
   const btn = $("#saveBtn");
+  const soloConfirma = !isDirty();
   btn.disabled = true;
   btn.textContent = "Guardando…";
   try {
     const data = structuredClone(state);
     delete data.actualizado;
     await saveContent(data);
-    saved = structuredClone(state);
-    toast("✅ Cambios publicados en el sitio");
+    saved = data;
+    guardadoEl = new Date();
+    toast(soloConfirma ? "✅ Menú de hoy confirmado" : "✅ Cambios publicados en el sitio");
   } catch (err) {
     console.error(err);
     toast("No se pudo guardar: " + (err.code === "permission-denied" ? "tu usuario no tiene permiso." : err.message), true);
   } finally {
-    btn.textContent = "Guardar cambios";
     updateSaveBar();
   }
 }
@@ -199,6 +206,8 @@ async function showApp(email) {
   $("#appView").hidden = false;
   $("#userEmail").textContent = demoMode ? "Modo demostración (solo este navegador)" : email;
   const data = await loadContent();
+  const ts = data.actualizado;
+  guardadoEl = ts ? ts.toDate?.() ?? new Date(ts) : null;
   delete data.actualizado;
   saved = structuredClone(data);
   state = structuredClone(data);
@@ -222,6 +231,8 @@ function init() {
     current = b.dataset.sec;
     render();
   });
+  // Si el panel queda abierto de un día para otro, vuelve a pedir la confirmación.
+  document.addEventListener("visibilitychange", () => { if (state && !document.hidden) updateSaveBar(); });
   addEventListener("beforeunload", (e) => { if (state && isDirty()) e.preventDefault(); });
 
   if (demoMode) {

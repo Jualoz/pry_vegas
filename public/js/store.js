@@ -38,9 +38,34 @@ export async function loadContent() {
   }
 }
 
+// Lectura para la landing: usa Firestore Lite (sin inicio de sesión) y no espera
+// más de 5 s. `actualizado` es la fecha del último guardado, o null si no se conoce.
+export async function loadPublicContent() {
+  if (demoMode) {
+    const content = await loadContent();
+    return { content, actualizado: content.actualizado ? new Date(content.actualizado) : null };
+  }
+  try {
+    const leer = async () => {
+      const [{ initializeApp }, fs] = await Promise.all([
+        import(`${SDK}/firebase-app.js`),
+        import(`${SDK}/firebase-firestore-lite.js`),
+      ]);
+      return fs.getDoc(fs.doc(fs.getFirestore(initializeApp(firebaseConfig)), "site", "content"));
+    };
+    const limite = new Promise((_, no) => setTimeout(() => no(new Error("Tiempo de espera agotado")), 5000));
+    const snap = await Promise.race([leer(), limite]);
+    const data = snap.exists() ? snap.data() : null;
+    return { content: withDefaults(data), actualizado: data?.actualizado?.toDate?.() ?? null };
+  } catch (err) {
+    console.warn("No se pudo cargar el contenido, usando valores por defecto.", err);
+    return { content: withDefaults(null), actualizado: null };
+  }
+}
+
 export async function saveContent(data) {
   if (demoMode) {
-    localStorage.setItem(DEMO_KEY, JSON.stringify(data));
+    localStorage.setItem(DEMO_KEY, JSON.stringify({ ...data, actualizado: Date.now() }));
     return;
   }
   const { fs, db } = await firebase();
