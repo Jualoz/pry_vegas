@@ -17,6 +17,7 @@ pry_vegas/
       ├─ firebase-config.js   ← AQUÍ pegas tus claves de Firebase
       ├─ default-content.js   Menú, precios, planes y horarios iniciales
       ├─ store.js             Lectura/guardado (Firestore o modo demo)
+      ├─ horario.js           Abierto/cerrado y festivos de Colombia
       ├─ app.js               Lógica de la landing
       └─ admin.js             Lógica del panel
 ```
@@ -26,7 +27,8 @@ pry_vegas/
 - Platos especiales y corrientes: nombre, descripción, precio, foto (URL) y **"Disponible hoy"** (si lo desmarcas, el plato aparece como *Agotado hoy* y no se puede pedir).
 - Adicionales y la lista de "Cada almuerzo incluye".
 - Planes (y cuál se muestra como *Recomendado*) y beneficios extra.
-- Horarios: el sitio muestra automáticamente **"Abierto ahora"** o **"Cerrado"** con la hora de Colombia.
+- Horarios: el sitio muestra automáticamente si está abierto o cuándo abre, con la hora de Colombia. En festivos usa el horario cuyo texto contenga "festivos".
+- **Menú de hoy**: ese título solo aparece si el menú se guardó ese mismo día. Cada mañana entra al panel, marca lo que hay y guarda; si nada cambió, pulsa **"Confirmar menú de hoy"**. Si no lo haces, la página dice "Nuestro menú" y aclara que se confirma por WhatsApp.
 - **Aviso destacado**: una franja verde arriba de la página (p. ej. "Hoy tenemos sancocho 🍲").
 
 Mientras Firebase no esté configurado, el panel funciona en **modo demostración** y guarda los cambios solo en tu navegador.
@@ -81,12 +83,11 @@ Abre <http://localhost:5500> (no funciona abriendo el archivo con doble clic por
 
 ## Fotos
 
-Las fotos de los platos son **imágenes de referencia de Unsplash** (licencia libre, uso comercial permitido).
-Te recomiendo reemplazarlas por fotos reales de tus platos: súbelas a cualquier lugar público
-(por ejemplo, a `public/assets/` y vuelve a publicar, o a Google Drive/Imgur) y pega la URL en el panel.
-Una foto cuadrada, tomada desde arriba y con buena luz natural se ve mejor en los círculos del menú.
+La landing no usa fotos de stock. Cuando tengas fotos reales de tus platos, súbelas a `public/assets/` (y vuelve a
+publicar) o a cualquier lugar público y pega la URL en el panel: aparecen junto al plato. Las URL de Unsplash que
+quedan en el contenido inicial se ignoran en la landing y solo se ven en el panel.
 
 ## Datos de contacto
 
 El número de WhatsApp (`573223552844`) está en `public/js/app.js` (constante `WHATSAPP`) y en `index.html`
-(enlace `tel:`). La dirección y el mapa están en `index.html`, sección `#contacto`.
+(enlaces `tel:` y `wa.me`). La dirección y el mapa están en `index.html`, sección `#ubicacion`.

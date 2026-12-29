@@ -1,4 +1,5 @@
-import { loadContent, money } from "./store.js";
+import { loadPublicContent, money } from "./store.js";
+import { ahoraEnBogota, esDeHoy, estado, hora } from "./horario.js";
 
 const WHATSAPP = "573223552844";
 const waLink = (msg) => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`;
@@ -6,198 +7,171 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-// ---------- Enlaces de WhatsApp ----------
-function wireWhatsApp(root = document) {
-  $$("[data-wa]", root).forEach((a) => (a.href = waLink(a.dataset.wa)));
-}
+let content;
+let abierto = { abierto: true, texto: "" };
 
-// ---------- Navegación ----------
-function initNav() {
-  const nav = $("#nav");
-  const burger = $("#burger");
-  const links = $("#navLinks");
-  const onScroll = () => nav.classList.toggle("is-scrolled", scrollY > 10);
-  addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
-
-  burger.addEventListener("click", () => {
-    const open = links.classList.toggle("is-open");
-    burger.setAttribute("aria-expanded", open);
+// ---------- Planes ----------
+function elegirPlan(p) {
+  const msg = `Hola, Las Vegas. Quiero el ${p.titulo} (${money(p.precio)} por ${p.periodo}).\n\nNombre: \nEmpiezo el: \nDomicilio o en el local: `;
+  $$(".js-plan").forEach((a) => {
+    a.href = waLink(msg);
+    $("span", a).textContent = `Pedir ${p.titulo}`;
   });
-  $$("a", links).forEach((a) =>
-    a.addEventListener("click", () => {
-      links.classList.remove("is-open");
-      burger.setAttribute("aria-expanded", "false");
-    })
-  );
-
-  // Resalta la sección visible
-  const map = new Map($$("a", links).map((a) => [a.getAttribute("href").slice(1), a]));
-  const spy = new IntersectionObserver(
-    (entries) =>
-      entries.forEach((e) => {
-        if (!e.isIntersecting) return;
-        map.forEach((a) => a.classList.remove("is-active"));
-        map.get(e.target.id)?.classList.add("is-active");
-      }),
-    { rootMargin: "-45% 0px -50% 0px" }
-  );
-  map.forEach((_, id) => document.getElementById(id) && spy.observe(document.getElementById(id)));
 }
 
-// ---------- Animaciones al hacer scroll ----------
-const revealer = new IntersectionObserver(
-  (entries) =>
-    entries.forEach((e) => {
-      if (e.isIntersecting) {
-        e.target.classList.add("is-visible");
-        revealer.unobserve(e.target);
-      }
-    }),
-  { threshold: 0.12 }
-);
-const observeReveals = (root = document) => $$(".reveal:not(.is-visible)", root).forEach((el) => revealer.observe(el));
-
-// ---------- Horario y estado abierto/cerrado (hora de Colombia) ----------
-function bogotaNow() {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Bogota", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false,
-  }).formatToParts(new Date());
-  const get = (t) => parts.find((p) => p.type === t).value;
-  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
-  return { day, minutes: (Number(get("hour")) % 24) * 60 + Number(get("minute")) };
-}
-const toMin = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
-const fmtHour = (hhmm) => {
-  const [h, m] = hhmm.split(":").map(Number);
-  const suf = h >= 12 ? "p.m." : "a.m.";
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${suf}`;
-};
-
-function renderHours(horarios) {
-  $("#hours").innerHTML = horarios
-    .map((h) => `<div class="hours-row"><span>${esc(h.etiqueta)}</span><b>${fmtHour(h.abre)} – ${fmtHour(h.cierra)}</b></div>`)
+function renderPlanes() {
+  // El destacado va primero y queda elegido.
+  const planes = [...content.planes].sort((a, b) => Boolean(b.destacado) - Boolean(a.destacado));
+  const lista = $("#listaPlanes");
+  lista.innerHTML = planes
+    .map((p, i) => `
+      <label class="plan">
+        <input type="radio" name="plan" value="${i}"${i === 0 ? " checked" : ""}>
+        <b>${esc(p.titulo)}</b>
+        <span class="plan__precio">${money(p.precio)}<small>por ${esc(p.periodo)}</small></span>
+        <span class="plan__desc">${esc(p.desc)}</span>
+      </label>`)
     .join("");
-  if (horarios[0]) $("#stripHours").textContent = `${horarios[0].etiqueta} desde las ${fmtHour(horarios[0].abre)}`;
-
-  const { day, minutes } = bogotaNow();
-  const today = horarios.find((h) => h.dias.includes(day));
-  const dot = $("#statusDot");
-  const text = $("#statusText");
-  if (today && minutes >= toMin(today.abre) && minutes < toMin(today.cierra)) {
-    dot.className = "dot is-open";
-    text.textContent = `Abierto ahora · hasta las ${fmtHour(today.cierra)}`;
-  } else if (today && minutes < toMin(today.abre)) {
-    dot.className = "dot is-closed";
-    text.textContent = `Abrimos hoy a las ${fmtHour(today.abre)}`;
-  } else {
-    const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-    dot.className = "dot is-closed";
-    text.textContent = "Cerrado por hoy";
-    for (let i = 1; i <= 7; i++) {
-      const d = (day + i) % 7;
-      const h = horarios.find((x) => x.dias.includes(d));
-      if (h) {
-        text.textContent = `Cerrado · abrimos ${i === 1 ? "mañana" : "el " + DIAS[d]} a las ${fmtHour(h.abre)}`;
-        break;
-      }
-    }
-  }
+  lista.removeAttribute("aria-busy");
+  lista.addEventListener("change", (e) => elegirPlan(planes[e.target.value]));
+  if (planes[0]) elegirPlan(planes[0]);
 }
 
 // ---------- Menú ----------
-let content;
+const GRUPOS = [["especiales", "Especiales"], ["corrientes", "Corrientes"], ["adicionales", "Adicionales"]];
+const pedido = new Map(); // "lista.indice" → cantidad
+const item = (id) => { const [l, i] = id.split("."); return content[l][i]; };
+// Las fotos de Unsplash son de referencia, no del restaurante: solo se muestran fotos propias.
+const fotoPropia = (d) => d.img && !d.img.includes("images.unsplash.com");
 
-function dishCard(d, i) {
-  const msg = `Hola Las Vegas 👋, quiero pedir: ${d.nombre} (${money(d.precio)}).`;
-  const out = d.disponible === false;
-  return `
-    <article class="dish${out ? " is-out" : ""}" style="animation-delay:${i * 60}ms">
-      <img class="dish__img" src="${esc(d.img || "assets/logo.png")}" alt="${esc(d.nombre)}" loading="lazy">
-      <h3>${esc(d.nombre)}</h3>
-      <p>${esc(d.desc)}</p>
-      <div class="dish__foot">
-        <span class="dish__price">${money(d.precio)}</span>
-        ${out ? '<span class="dish__tag">Agotado hoy</span>' : `<a class="dish__add" href="${waLink(msg)}" target="_blank" rel="noopener" aria-label="Pedir ${esc(d.nombre)} por WhatsApp">
-          <svg class="ico" viewBox="0 0 24 24"><use href="#i-wa"/></svg></a>`}
-      </div>
-    </article>`;
+const control = (id) => {
+  const n = pedido.get(id) || 0, nombre = esc(item(id).nombre);
+  return n
+    ? `<div class="cant"><button data-id="${id}" data-d="-1" aria-label="Quitar ${nombre}">−</button><span>${n}</span><button data-id="${id}" data-d="1" aria-label="Agregar otro: ${nombre}">+</button></div>`
+    : `<button class="mas" data-id="${id}" data-d="1" aria-label="Agregar ${nombre}">Agregar</button>`;
+};
+
+function renderMenu(actualizado) {
+  const deHoy = esDeHoy(actualizado);
+  $("#menuT").textContent = deHoy ? "Menú de hoy" : "Nuestro menú";
+  $("#menuSub").textContent = deHoy
+    ? "Agrega lo que quieras y envía todo en un solo mensaje."
+    : "Agrega lo que quieras y envía todo en un solo mensaje. Te confirmamos por WhatsApp qué hay hoy.";
+
+  $("#carta").innerHTML = GRUPOS.map(([lista, titulo]) => {
+    const filas = (content[lista] || []).map((d, i) => ({ d, id: `${lista}.${i}`, agotado: d.disponible === false }));
+    if (!filas.length) return "";
+    filas.sort((a, b) => a.agotado - b.agotado);
+    return `<section class="grupo"><h3>${titulo}</h3><ul>${filas
+      .map(({ d, id, agotado }) => `
+        <li class="plato${agotado ? " agotado" : ""}">
+          <div class="plato__txt">${fotoPropia(d) ? `<img class="plato__foto" src="${esc(d.img)}" alt="" loading="lazy">` : ""}<div><b>${esc(d.nombre)}</b>${d.desc ? `<p>${esc(d.desc)}</p>` : ""}</div></div>
+          <span class="plato__precio">${money(d.precio)}</span>
+          <div class="plato__ctl"${agotado ? "" : ` data-ctl="${id}"`}>${agotado ? '<span class="agotado__txt">Agotado hoy</span>' : control(id)}</div>
+        </li>`)
+      .join("")}</ul></section>`;
+  }).join("");
+  $("#carta").removeAttribute("aria-busy");
 }
 
-function renderMenu(tab) {
-  const grid = $("#menuGrid");
-  if (tab === "adicionales") {
-    grid.innerHTML = `<div class="extras-list">${content.adicionales
-      .map((a, i) => `<div class="extra" style="animation-delay:${i * 50}ms"><span>${esc(a.nombre)}</span><span>${money(a.precio)}</span></div>`)
-      .join("")}</div>`;
+// ---------- Pedido ----------
+let entrega = "Domicilio";
+const resumen = () => {
+  const lineas = [...pedido].map(([id, n]) => ({ n, nombre: item(id).nombre, sub: n * Number(item(id).precio) }));
+  return { lineas, total: lineas.reduce((s, l) => s + l.sub, 0), unidades: lineas.reduce((s, l) => s + l.n, 0) };
+};
+
+function mensajePedido({ lineas, total }) {
+  return [
+    "Hola, Las Vegas. Quiero pedir:",
+    ...lineas.map((l) => `${l.n} x ${l.nombre}: ${money(l.sub)}`),
+    `Total: ${money(total)}`,
+    "",
+    `Entrega: ${entrega}`,
+    "Nombre: ",
+    ...(entrega === "Domicilio" ? ["Dirección: "] : []),
+  ].join("\n");
+}
+
+function renderPedido() {
+  const r = resumen();
+  const cuerpo = $("#pedidoCuerpo");
+  if (!r.unidades) {
+    cuerpo.innerHTML = '<p class="pedido__vacio">Aún no has agregado nada. Elige tus platos del menú y aquí verás el total.</p>';
   } else {
-    grid.innerHTML = (content[tab] || []).map(dishCard).join("");
+    cuerpo.innerHTML = `
+      <ul class="pedido__items">${r.lineas.map((l) => `<li><span>${l.n} × ${esc(l.nombre)}</span><span>${money(l.sub)}</span></li>`).join("")}</ul>
+      <p class="pedido__total"><span>Total</span><span>${money(r.total)}</span></p>
+      <fieldset class="entrega"><legend>¿Cómo lo quieres?</legend>
+        ${["Domicilio", "Lo recojo en el local"].map((o) => `<label><input type="radio" name="entrega" value="${o}"${o === entrega ? " checked" : ""}>${o}</label>`).join("")}
+      </fieldset>
+      <a class="btn btn--main btn--ancho" id="enviar" target="_blank" rel="noopener" href="${waLink(mensajePedido(r))}">
+        <svg class="ico" aria-hidden="true"><use href="#i-wa"/></svg><span>Enviar pedido</span></a>
+      <p class="pedido__nota">${abierto.abierto ? "Se abre WhatsApp con el mensaje listo. Fuera de San Francisco el domicilio se cobra aparte." : `Ahora estamos cerrados. ${esc(abierto.texto)}; puedes dejar tu pedido escrito.`}</p>`;
   }
+  $("#barraTxt").textContent = `${r.unidades} en tu pedido · ${money(r.total)}`;
+  actualizarBarra();
 }
 
-function initTabs() {
-  $$(".tab").forEach((t) =>
-    t.addEventListener("click", () => {
-      $$(".tab").forEach((x) => { x.classList.remove("is-active"); x.setAttribute("aria-selected", "false"); });
-      t.classList.add("is-active");
-      t.setAttribute("aria-selected", "true");
-      renderMenu(t.dataset.tab);
-    })
-  );
+let pedidoVisible = false;
+function actualizarBarra() {
+  const ver = pedido.size > 0 && !pedidoVisible;
+  $("#barra").hidden = !ver;
+  document.body.classList.toggle("con-barra", ver);
 }
 
-// ---------- Planes ----------
-function renderPlans() {
-  $("#plans").innerHTML = content.planes
-    .map((p) => {
-      const msg = `Hola Las Vegas 👋, quiero información del ${p.titulo} (${money(p.precio)}/${p.periodo}).`;
-      return `
-      <article class="plan reveal${p.destacado ? " plan--featured" : ""}">
-        ${p.destacado ? '<span class="plan__badge">⭐ Recomendado</span>' : ""}
-        <span class="plan__ico">${esc(p.icono)}</span>
-        <h3>${esc(p.titulo)}</h3>
-        <p>${esc(p.desc)}</p>
-        <div class="plan__price">${money(p.precio)} <small>/ ${esc(p.periodo)}</small></div>
-        <a class="btn ${p.destacado ? "btn--primary" : "btn--light"}" href="${waLink(msg)}" target="_blank" rel="noopener">Quiero este plan</a>
-      </article>`;
-    })
-    .join("");
-
-  $("#extras").innerHTML = content.extras
-    .map(
-      (x) => `
-      <div class="extra-card reveal">
-        <span>${esc(x.icono)}</span>
-        <div><h3>${esc(x.titulo)}</h3><p>${esc(x.desc)}</p></div>
-        <a href="${waLink(`Hola Las Vegas 👋, quiero información sobre: ${x.titulo}.`)}" target="_blank" rel="noopener">Consultar →</a>
-      </div>`
-    )
-    .join("");
+function initPedido() {
+  $("#carta").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-id]");
+    if (!b) return;
+    const { id } = b.dataset, d = Number(b.dataset.d);
+    const n = (pedido.get(id) || 0) + d;
+    if (n > 0) pedido.set(id, n); else pedido.delete(id);
+    const caja = b.closest("[data-ctl]");
+    caja.innerHTML = control(id);
+    (caja.querySelector(`[data-d="${d}"]`) || caja.querySelector("button")).focus({ preventScroll: true });
+    renderPedido();
+    const r = resumen();
+    $("#anuncio").textContent = r.unidades ? `${r.unidades} en tu pedido, total ${money(r.total)}` : "Tu pedido está vacío";
+  });
+  $("#pedidoCuerpo").addEventListener("change", (e) => {
+    if (e.target.name !== "entrega") return;
+    entrega = e.target.value;
+    $("#enviar").href = waLink(mensajePedido(resumen()));
+  });
+  new IntersectionObserver(([e]) => { pedidoVisible = e.isIntersecting; actualizarBarra(); }).observe($("#pedido"));
 }
 
-// ---------- Inicio ----------
+// ---------- Resto de la página ----------
+function renderEstado() {
+  abierto = estado(content.horarios, ahoraEnBogota());
+  const el = $("#estado");
+  el.textContent = abierto.texto;
+  el.classList.toggle("abierto", abierto.abierto);
+}
+
 async function init() {
-  wireWhatsApp();
-  initNav();
-  initTabs();
-  $("#year").textContent = new Date().getFullYear();
+  const cargado = await loadPublicContent();
+  content = cargado.content;
 
-  content = await loadContent();
+  const aviso = content.aviso?.trim();
+  if (aviso) { $("#aviso").textContent = aviso; $("#aviso").hidden = false; }
 
-  if (content.aviso?.trim()) {
-    const bar = $("#announce");
-    bar.textContent = content.aviso;
-    bar.hidden = false;
-  }
+  renderEstado();
+  renderPlanes();
+  renderMenu(cargado.actualizado);
+  initPedido();
+  renderPedido();
+  setInterval(renderEstado, 60000);
 
-  $("#includes").innerHTML = content.incluye.map((i) => `<li>${esc(i)}</li>`).join("");
-  const prices = [...content.especiales, ...content.corrientes].map((d) => Number(d.precio)).filter(Boolean);
-  if (prices.length) $("#minPrice").textContent = money(Math.min(...prices));
-
-  renderMenu("especiales");
-  renderPlans();
-  renderHours(content.horarios);
-  observeReveals();
+  $("#incluye").innerHTML = content.incluye.map((i) => `<li>${esc(i)}</li>`).join("");
+  $("#extras").innerHTML = content.extras
+    .map((x) => `<li><b>${esc(x.titulo)}</b><p>${esc(x.desc)}</p>
+      <a href="${waLink(`Hola, Las Vegas. Quiero información sobre: ${x.titulo}.`)}" target="_blank" rel="noopener" aria-label="Consultar por WhatsApp: ${esc(x.titulo)}">Consultar por WhatsApp</a></li>`)
+    .join("");
+  $("#horario").innerHTML = content.horarios
+    .map((h) => `<span>${esc(h.etiqueta)}: ${hora(h.abre)} a ${hora(h.cierra)}</span>`)
+    .join("");
 }
 
 init();
